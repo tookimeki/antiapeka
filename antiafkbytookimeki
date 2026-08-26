@@ -4,8 +4,10 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local VirtualUser = game:GetService("VirtualUser")
 local Stats = game:GetService("Stats")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
 
--- Mencegah duplikasi GUI saat di-execute berulang kali
+-- Mencegah duplikasi GUI
 if CoreGui:FindFirstChild("TookimekiAntiAFK") then
     CoreGui.TookimekiAntiAFK:Destroy()
 end
@@ -18,28 +20,31 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TookimekiAntiAFK"
 ScreenGui.Parent = CoreGui
 
--- 2. Membuat Frame Utama
+-- 2. Membuat Frame Utama (Fix Transparansi Map & AnchorPoint untuk Animasi)
 local MainFrame = Instance.new("ImageLabel")
 MainFrame.Size = UDim2.new(0, 320, 0, 140)
-MainFrame.Position = UDim2.new(0.5, -160, 0.5, -70)
-MainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-MainFrame.BackgroundTransparency = 0.2
+-- AnchorPoint 0.5, 0.5 agar saat mengecil (animasi), pusatnya berada di tengah
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5) 
+MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+MainFrame.BackgroundTransparency = 1 -- [PENTING] Menghilangkan warna dasar agar map terlihat
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true 
+MainFrame.ClipsDescendants = true -- Memotong elemen di dalamnya saat GUI mengecil
 MainFrame.Parent = ScreenGui
 
--- ID BANNER
+-- GAMBAR BACKGROUND
 MainFrame.Image = "rbxassetid://96528531592202" 
 MainFrame.ImageColor3 = Color3.fromRGB(150, 150, 150)
-MainFrame.ImageTransparency = 0.3
+MainFrame.ImageTransparency = 0.3 -- Tingkat tembus pandang ke map
 MainFrame.ScaleType = Enum.ScaleType.Crop
 
 local UICorner = Instance.new("UICorner")
 UICorner.CornerRadius = UDim.new(0, 8)
 UICorner.Parent = MainFrame
 
--- 3. Indikator
+-- 3. Membuat Indikator Titik Hijau & Judul
 local Dot = Instance.new("Frame")
 Dot.Size = UDim2.new(0, 10, 0, 10)
 Dot.Position = UDim2.new(0, 15, 0, 15)
@@ -62,7 +67,6 @@ Title.Parent = MainFrame
 -- TOMBOL KONTROL
 -- ==========================================
 
--- Tombol Close (X)
 local CloseBtn = Instance.new("TextButton")
 CloseBtn.Size = UDim2.new(0, 20, 0, 20)
 CloseBtn.Position = UDim2.new(1, -30, 0, 10)
@@ -73,7 +77,6 @@ CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.TextSize = 16
 CloseBtn.Parent = MainFrame
 
--- Tombol Minimize (-)
 local MinBtn = Instance.new("TextButton")
 MinBtn.Size = UDim2.new(0, 20, 0, 20)
 MinBtn.Position = UDim2.new(1, -55, 0, 10)
@@ -84,13 +87,14 @@ MinBtn.Font = Enum.Font.GothamBold
 MinBtn.TextSize = 20
 MinBtn.Parent = MainFrame
 
--- Floating Icon
+-- Floating Icon (Logo Kecil Tookimeki)
 local OpenBtn = Instance.new("ImageButton")
-OpenBtn.Size = UDim2.new(0, 45, 0, 45)
-OpenBtn.Position = UDim2.new(0.5, 0, 0, 10)
+OpenBtn.Size = UDim2.new(0, 0, 0, 0) -- Dimulai dari 0 untuk animasi membesar
+OpenBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+OpenBtn.Position = UDim2.new(0.5, 0, 0, 40)
 OpenBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-OpenBtn.BackgroundTransparency = 0.3 -- Ikon transparan
-OpenBtn.Image = "rbxassetid://96528531592202"
+OpenBtn.BackgroundTransparency = 0.3 
+OpenBtn.Image = "rbxassetid://96528531592202" -- Logo Tookimeki
 OpenBtn.ImageTransparency = 0.1
 OpenBtn.Visible = false
 OpenBtn.Draggable = true 
@@ -98,21 +102,43 @@ OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
 -- ==========================================
--- LOGIKA TOMBOL & SMART DRAG
+-- LOGIKA ANIMASI & TOMBOL
 -- ==========================================
+local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 
 MinBtn.MouseButton1Click:Connect(function()
-    MainFrame.Visible = false
-    OpenBtn.Visible = true
+    -- Animasi mengecilkan MainFrame
+    local shrink = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
+    shrink:Play()
+    
+    shrink.Completed:Connect(function()
+        MainFrame.Visible = false
+        OpenBtn.Visible = true
+        -- Animasi membesarkan Icon kecil
+        TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)}):Play()
+    end)
 end)
 
 CloseBtn.MouseButton1Click:Connect(function()
+    -- Matikan semua proses loop
     if antiAfkConnection then antiAfkConnection:Disconnect() end
     if renderConnection then renderConnection:Disconnect() end
+    
+    -- Memunculkan Notifikasi Bawaan Roblox
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "Anti-AFK",
+            Text = "Script berhasil ditutup.",
+            Icon = "rbxassetid://96528531592202",
+            Duration = 3,
+        })
+    end)
+    
+    -- Hapus GUI
     ScreenGui:Destroy()
 end)
 
--- Smart Drag System
+-- Sistem Smart Drag untuk Logo Kecil
 local dragStartPos = nil
 
 OpenBtn.InputBegan:Connect(function(input)
@@ -125,10 +151,17 @@ OpenBtn.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         if dragStartPos then
             local dragDistance = (input.Position - dragStartPos).Magnitude
-            
             if dragDistance < 5 then
-                MainFrame.Visible = true
-                OpenBtn.Visible = false
+                -- Animasi mengecilkan Icon kecil
+                local shrinkIcon = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
+                shrinkIcon:Play()
+                
+                shrinkIcon.Completed:Connect(function()
+                    OpenBtn.Visible = false
+                    MainFrame.Visible = true
+                    -- Animasi membesarkan MainFrame kembali ke ukuran asli
+                    TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)}):Play()
+                end)
             end
             dragStartPos = nil
         end
@@ -136,7 +169,7 @@ OpenBtn.InputEnded:Connect(function(input)
 end)
 
 -- ==========================================
--- STATISTIK
+-- GARIS PEMISAH & STATISTIK
 -- ==========================================
 
 local Separator = Instance.new("Frame")
