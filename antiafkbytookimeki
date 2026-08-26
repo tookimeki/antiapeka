@@ -10,7 +10,6 @@ if CoreGui:FindFirstChild("TookimekiAntiAFK") then
     CoreGui.TookimekiAntiAFK:Destroy()
 end
 
--- Variabel untuk menampung koneksi fungsi agar bisa dimatikan
 local antiAfkConnection
 local renderConnection
 
@@ -19,26 +18,28 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TookimekiAntiAFK"
 ScreenGui.Parent = CoreGui
 
--- 2. Membuat Frame Utama (Diubah menjadi ImageLabel untuk Background)
+-- 2. Membuat Frame Utama
 local MainFrame = Instance.new("ImageLabel")
 MainFrame.Size = UDim2.new(0, 320, 0, 140)
 MainFrame.Position = UDim2.new(0.5, -160, 0.5, -70)
 MainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+MainFrame.BackgroundTransparency = 0.2
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true 
 MainFrame.Parent = ScreenGui
 
--- MASUKKAN ID GAMBAR DISCORD BANNER ANDA DI SINI
+-- ID BANNER
 MainFrame.Image = "rbxassetid://96528531592202" 
-MainFrame.ImageColor3 = Color3.fromRGB(150, 150, 150) -- Menggelapkan gambar agar teks terbaca
+MainFrame.ImageColor3 = Color3.fromRGB(150, 150, 150)
+MainFrame.ImageTransparency = 0.3
 MainFrame.ScaleType = Enum.ScaleType.Crop
 
 local UICorner = Instance.new("UICorner")
 UICorner.CornerRadius = UDim.new(0, 8)
 UICorner.Parent = MainFrame
 
--- 3. Membuat Indikator Titik Hijau & Judul
+-- 3. Indikator
 local Dot = Instance.new("Frame")
 Dot.Size = UDim2.new(0, 10, 0, 10)
 Dot.Position = UDim2.new(0, 15, 0, 15)
@@ -58,7 +59,7 @@ Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = MainFrame
 
 -- ==========================================
--- TOMBOL KONTROL (CLOSE, MINIMIZE, MAXIMIZE)
+-- TOMBOL KONTROL
 -- ==========================================
 
 -- Tombol Close (X)
@@ -83,41 +84,61 @@ MinBtn.Font = Enum.Font.GothamBold
 MinBtn.TextSize = 20
 MinBtn.Parent = MainFrame
 
--- Floating Icon (Tampilan saat di-minimize)
-local OpenBtn = Instance.new("TextButton")
-OpenBtn.Size = UDim2.new(0, 40, 0, 40)
+-- Floating Icon
+local OpenBtn = Instance.new("ImageButton")
+OpenBtn.Size = UDim2.new(0, 45, 0, 45)
 OpenBtn.Position = UDim2.new(0.5, 0, 0, 10)
 OpenBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
-OpenBtn.Text = "AFK"
-OpenBtn.TextColor3 = Color3.fromRGB(46, 204, 113)
-OpenBtn.Font = Enum.Font.GothamBold
-OpenBtn.TextSize = 14
-OpenBtn.Visible = false -- Disembunyikan secara default
+OpenBtn.BackgroundTransparency = 0.3 -- Ikon transparan
+OpenBtn.Image = "rbxassetid://96528531592202"
+OpenBtn.ImageTransparency = 0.1
+OpenBtn.Visible = false
 OpenBtn.Draggable = true 
 OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
--- Logika Tombol GUI
+-- ==========================================
+-- LOGIKA TOMBOL & SMART DRAG
+-- ==========================================
+
 MinBtn.MouseButton1Click:Connect(function()
     MainFrame.Visible = false
     OpenBtn.Visible = true
 end)
 
-OpenBtn.MouseButton1Click:Connect(function()
-    MainFrame.Visible = true
-    OpenBtn.Visible = false
-end)
-
 CloseBtn.MouseButton1Click:Connect(function()
-    -- Menghentikan proses latar belakang sebelum menghapus UI
     if antiAfkConnection then antiAfkConnection:Disconnect() end
     if renderConnection then renderConnection:Disconnect() end
     ScreenGui:Destroy()
 end)
 
+-- Smart Drag System
+local dragStartPos = nil
+
+OpenBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragStartPos = input.Position
+    end
+end)
+
+OpenBtn.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if dragStartPos then
+            local dragDistance = (input.Position - dragStartPos).Magnitude
+            
+            if dragDistance < 5 then
+                MainFrame.Visible = true
+                OpenBtn.Visible = false
+            end
+            dragStartPos = nil
+        end
+    end
+end)
+
+-- ==========================================
+-- STATISTIK
 -- ==========================================
 
--- Garis Pemisah (Separator)
 local Separator = Instance.new("Frame")
 Separator.Size = UDim2.new(1, -30, 0, 1)
 Separator.Position = UDim2.new(0, 15, 0, 40)
@@ -126,7 +147,6 @@ Separator.BackgroundTransparency = 0.8
 Separator.BorderSizePixel = 0
 Separator.Parent = MainFrame
 
--- 5. Membuat Area Statistik
 local function CreateStatBlock(xPos, titleText)
     local Label = Instance.new("TextLabel")
     Label.Size = UDim2.new(0, 80, 0, 15)
@@ -161,14 +181,12 @@ local TimeValue = CreateStatBlock(220, "TIME")
 -- SISTEM LOGIKA: Anti-AFK & Update Indikator
 -- ==========================================
 
--- Anti-AFK Hook (Disimpan ke variabel)
 antiAfkConnection = Players.LocalPlayer.Idled:Connect(function()
     VirtualUser:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
     task.wait(1)
     VirtualUser:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
 end)
 
--- Update Real-Time (Disimpan ke variabel)
 local startTime = os.time()
 
 renderConnection = RunService.RenderStepped:Connect(function(deltaTime)
