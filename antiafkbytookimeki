@@ -19,6 +19,7 @@ local renderConnection
 -- 1. Membuat ScreenGui Utama
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TookimekiAntiAFK"
+ScreenGui.IgnoreGuiInset = true -- Mencegah offset pada kalkulasi posisi kursor
 ScreenGui.Parent = CoreGui
 
 -- 2. Membuat Frame Utama
@@ -99,7 +100,7 @@ OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
 -- ==========================================
--- FUNGSI CUSTOM DRAG (STABIL)
+-- FUNGSI CUSTOM DRAG DENGAN BATAS LAYAR
 -- ==========================================
 local function MakeDraggable(guiObject)
     local dragging = false
@@ -109,7 +110,7 @@ local function MakeDraggable(guiObject)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
-            startPos = guiObject.Position
+            startPos = guiObject.AbsolutePosition + (guiObject.AbsoluteSize * guiObject.AnchorPoint)
             
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
@@ -128,7 +129,19 @@ local function MakeDraggable(guiObject)
     UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            guiObject.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            local targetX = startPos.X + delta.X
+            local targetY = startPos.Y + delta.Y
+            
+            local viewport = workspace.CurrentCamera.ViewportSize
+            local halfX = guiObject.AbsoluteSize.X / 2
+            local halfY = guiObject.AbsoluteSize.Y / 2
+            
+            if viewport.X > 0 and viewport.Y > 0 then
+                targetX = math.clamp(targetX, halfX, viewport.X - halfX)
+                targetY = math.clamp(targetY, halfY, viewport.Y - halfY)
+            end
+            
+            guiObject.Position = UDim2.new(0, targetX, 0, targetY)
         end
     end)
 end
@@ -137,32 +150,27 @@ MakeDraggable(MainFrame)
 MakeDraggable(OpenBtn)
 
 -- ==========================================
--- LOGIKA ANIMASI & ANTI-SPAM (BULLETPROOF)
+-- LOGIKA ANIMASI MAGNET KURSOR
 -- ==========================================
-local tweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local isAnimating = false
 
 local function MaximizeGUI()
     if isAnimating then return end
     isAnimating = true
 
-    -- Sinkronisasi Posisi
     MainFrame.Position = OpenBtn.Position
-    
-    -- Animasi 1: Sembunyikan Logo
     local t1 = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
     t1:Play()
-    t1.Completed:Wait() -- Tunggu sampai benar-benar selesai
+    t1.Completed:Wait() 
     
     OpenBtn.Visible = false
-    MainFrame.Size = UDim2.new(0, 0, 0, 0) -- Mulai dari nol
+    MainFrame.Size = UDim2.new(0, 0, 0, 0)
     MainFrame.Visible = true
     
-    -- Animasi 2: Munculkan GUI
     local t2 = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)})
     t2:Play()
     t2.Completed:Wait()
-    
     isAnimating = false
 end
 
@@ -170,19 +178,30 @@ local function MinimizeGUI()
     if isAnimating then return end
     isAnimating = true
     
-    -- Sinkronisasi Posisi
-    OpenBtn.Position = MainFrame.Position
+    -- Dapatkan posisi kursor saat ini dan batasi agar tidak keluar layar
+    local mousePos = UserInputService:GetMouseLocation()
+    local viewport = workspace.CurrentCamera.ViewportSize
     
-    -- Animasi 1: Sembunyikan GUI
-    local t1 = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
+    -- Radius aman untuk ikon 45x45 (dibagi 2 = 22.5)
+    local safeX = math.clamp(mousePos.X, 22.5, viewport.X - 22.5)
+    local safeY = math.clamp(mousePos.Y, 22.5, viewport.Y - 22.5)
+    local targetPos = UDim2.new(0, safeX, 0, safeY)
+    
+    -- Animasi mengecilkan UI utama menuju titik kursor
+    local t1 = TweenService:Create(MainFrame, tweenInfo, {
+        Size = UDim2.new(0, 0, 0, 0),
+        Position = targetPos
+    })
     t1:Play()
     t1.Completed:Wait()
     
     MainFrame.Visible = false
+    
+    -- Munculkan ikon dari titik kursor
+    OpenBtn.Position = targetPos
     OpenBtn.Size = UDim2.new(0, 0, 0, 0)
     OpenBtn.Visible = true
     
-    -- Animasi 2: Munculkan Logo
     local t2 = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)})
     t2:Play()
     t2.Completed:Wait()
@@ -190,7 +209,6 @@ local function MinimizeGUI()
     isAnimating = false
 end
 
--- Deteksi Klik pada Logo (Terpisah dari fungsi Drag)
 local clickStart, clickPos
 
 OpenBtn.InputBegan:Connect(function(input)
@@ -205,7 +223,6 @@ OpenBtn.InputEnded:Connect(function(input)
         if clickStart and clickPos then
             local delta = (input.Position - clickPos).Magnitude
             local timePassed = os.clock() - clickStart
-            -- Jika geseran < 5 pixel & kliknya cepat, anggap sebagai Klik
             if delta < 5 and timePassed < 0.5 then
                 task.spawn(MaximizeGUI)
             end
@@ -222,7 +239,6 @@ end)
 CloseBtn.MouseButton1Click:Connect(function()
     if antiAfkConnection then antiAfkConnection:Disconnect() end
     if renderConnection then renderConnection:Disconnect() end
-    
     pcall(function()
         StarterGui:SetCore("SendNotification", {
             Title = "Anti-AFK",
@@ -231,7 +247,6 @@ CloseBtn.MouseButton1Click:Connect(function()
             Duration = 3,
         })
     end)
-    
     ScreenGui:Destroy()
 end)
 
@@ -249,7 +264,7 @@ Separator.Parent = MainFrame
 local function CreateStatBlock(xPos, titleText)
     local Label = Instance.new("TextLabel")
     Label.Size = UDim2.new(0, 80, 0, 15)
-    Label.Position = UDim2.new(0, xPos, 0, 55)
+    Label.Position = UDim2.new(0, xPos, 0, 50)
     Label.BackgroundTransparency = 1
     Label.Text = titleText
     Label.TextColor3 = Color3.fromRGB(200, 200, 200)
@@ -260,7 +275,7 @@ local function CreateStatBlock(xPos, titleText)
 
     local Value = Instance.new("TextLabel")
     Value.Size = UDim2.new(0, 80, 0, 20)
-    Value.Position = UDim2.new(0, xPos, 0, 75)
+    Value.Position = UDim2.new(0, xPos, 0, 68)
     Value.BackgroundTransparency = 1
     Value.Text = "0"
     Value.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -268,13 +283,86 @@ local function CreateStatBlock(xPos, titleText)
     Value.TextSize = 18
     Value.TextXAlignment = Enum.TextXAlignment.Left
     Value.Parent = MainFrame
-    
     return Value
 end
 
 local PingValue = CreateStatBlock(15, "PING")
 local FpsValue = CreateStatBlock(120, "FPS")
 local TimeValue = CreateStatBlock(220, "TIME")
+
+-- ==========================================
+-- SLIDER TRANSPARANSI
+-- ==========================================
+local SliderContainer = Instance.new("Frame")
+SliderContainer.Size = UDim2.new(1, -30, 0, 15)
+SliderContainer.Position = UDim2.new(0, 15, 0, 105) 
+SliderContainer.BackgroundTransparency = 1
+SliderContainer.Parent = MainFrame
+
+local SliderLabel = Instance.new("TextLabel")
+SliderLabel.Size = UDim2.new(0, 35, 1, 0)
+SliderLabel.Position = UDim2.new(1, -35, 0, 0)
+SliderLabel.BackgroundTransparency = 1
+SliderLabel.Text = "70%"
+SliderLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+SliderLabel.Font = Enum.Font.GothamBold
+SliderLabel.TextSize = 12
+SliderLabel.TextXAlignment = Enum.TextXAlignment.Right
+SliderLabel.Parent = SliderContainer
+
+local SliderBG = Instance.new("TextButton")
+SliderBG.Size = UDim2.new(1, -45, 0, 6)
+SliderBG.Position = UDim2.new(0, 0, 0.5, -3)
+SliderBG.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+SliderBG.Text = ""
+SliderBG.AutoButtonColor = false
+SliderBG.BorderSizePixel = 0
+SliderBG.Parent = SliderContainer
+Instance.new("UICorner", SliderBG).CornerRadius = UDim.new(1, 0)
+
+local SliderFill = Instance.new("Frame")
+SliderFill.Size = UDim2.new(0.7, 0, 1, 0) 
+SliderFill.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+SliderFill.BorderSizePixel = 0
+SliderFill.Parent = SliderBG
+Instance.new("UICorner", SliderFill).CornerRadius = UDim.new(1, 0)
+
+local SliderKnob = Instance.new("Frame")
+SliderKnob.Size = UDim2.new(0, 14, 0, 14)
+SliderKnob.Position = UDim2.new(1, -7, 0.5, -7)
+SliderKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+SliderKnob.Parent = SliderFill
+Instance.new("UICorner", SliderKnob).CornerRadius = UDim.new(1, 0)
+
+local draggingSlider = false
+
+local function UpdateSlider(input)
+    local sliderX = math.clamp(input.Position.X - SliderBG.AbsolutePosition.X, 0, SliderBG.AbsoluteSize.X)
+    local percentage = sliderX / SliderBG.AbsoluteSize.X
+    
+    SliderFill.Size = UDim2.new(percentage, 0, 1, 0)
+    SliderLabel.Text = math.floor(percentage * 100) .. "%"
+    MainFrame.ImageTransparency = 1 - percentage
+end
+
+SliderBG.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        draggingSlider = true
+        UpdateSlider(input)
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        UpdateSlider(input)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        draggingSlider = false
+    end
+end)
 
 -- ==========================================
 -- SISTEM LOGIKA: Anti-AFK & Update Indikator
