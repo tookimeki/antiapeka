@@ -6,7 +6,7 @@ local VirtualUser = game:GetService("VirtualUser")
 local Stats = game:GetService("Stats")
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
-local UserInputService = game:GetService("UserInputService") -- Layanan baru untuk Smooth Drag
+local UserInputService = game:GetService("UserInputService")
 
 -- Mencegah duplikasi GUI
 if CoreGui:FindFirstChild("TookimekiAntiAFK") then
@@ -30,7 +30,6 @@ MainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 MainFrame.BackgroundTransparency = 1 
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
--- MainFrame.Draggable = true (DIHAPUS, diganti dengan Custom Smooth Drag)
 MainFrame.ClipsDescendants = true 
 MainFrame.Parent = ScreenGui
 
@@ -97,12 +96,11 @@ OpenBtn.BackgroundTransparency = 0.3
 OpenBtn.Image = "rbxassetid://96528531592202" 
 OpenBtn.ImageTransparency = 0.1
 OpenBtn.Visible = false
--- OpenBtn.Draggable = true (DIHAPUS)
 OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
 -- ==========================================
--- FUNGSI CUSTOM SMOOTH DRAG (Super Responsif)
+-- FUNGSI CUSTOM SMOOTH DRAG (BEBAS BUG)
 -- ==========================================
 local function MakeSmoothDraggable(guiObject, clickCallback)
     local dragging = false
@@ -118,11 +116,16 @@ local function MakeSmoothDraggable(guiObject, clickCallback)
             dragStart = input.Position
             startPos = guiObject.Position
 
-            input.Changed:Connect(function()
+            -- Mencegah memory leak dengan menampung connection
+            local connection
+            connection = input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
+                    -- Putus pendengar event agar tidak bertumpuk (Bug Fix)
+                    if connection then connection:Disconnect() end 
+                    
                     if isClick and clickCallback then
-                        clickCallback() -- Eksekusi animasi jika hanya diklik
+                        clickCallback()
                     end
                 end
             end)
@@ -139,62 +142,75 @@ local function MakeSmoothDraggable(guiObject, clickCallback)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
             if delta.Magnitude > 5 then
-                isClick = false -- Mouse bergeser jauh, batalkan mode "Klik"
+                isClick = false -- Membedakan Drag dan Klik
             end
-            -- Memperbarui posisi secara real-time dan mulus
             guiObject.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
 end
 
 -- ==========================================
--- LOGIKA ANIMASI & SINKRONISASI POSISI
+-- LOGIKA ANIMASI & ANTI-SPAM DEBOUNCE
 -- ==========================================
 local tweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local isAnimating = false -- Variabel pelindung agar tombol tidak bisa di-spam
 
--- Terapkan Smooth Drag ke MainFrame (Tanpa aksi klik)
 MakeSmoothDraggable(MainFrame, nil)
 
--- Terapkan Smooth Drag ke OpenBtn (Dengan aksi klik/maximize)
+-- Fungsi Maximize
 MakeSmoothDraggable(OpenBtn, function()
-    -- 1. SINKRONISASI POSISI: Pindahkan MainFrame ke koordinat Logo
+    if isAnimating then return end -- Abaikan klik jika animasi masih berjalan
+    isAnimating = true
+
     MainFrame.Position = OpenBtn.Position
-    
     local shrinkIcon = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
     shrinkIcon:Play()
     
     shrinkIcon.Completed:Connect(function()
         OpenBtn.Visible = false
         MainFrame.Visible = true
-        TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)}):Play()
+        local growMain = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)})
+        growMain:Play()
+        growMain.Completed:Connect(function()
+            isAnimating = false -- Lepas kunci animasi
+        end)
     end)
 end)
 
+-- Fungsi Minimize
 MinBtn.MouseButton1Click:Connect(function()
-    -- 2. SINKRONISASI POSISI: Pindahkan Logo ke koordinat MainFrame
-    OpenBtn.Position = MainFrame.Position
+    if isAnimating then return end
+    isAnimating = true
     
+    OpenBtn.Position = MainFrame.Position
     local shrink = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
     shrink:Play()
     
     shrink.Completed:Connect(function()
         MainFrame.Visible = false
         OpenBtn.Visible = true
-        TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)}):Play()
+        local growIcon = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)})
+        growIcon:Play()
+        growIcon.Completed:Connect(function()
+            isAnimating = false
+        end)
     end)
 end)
 
+-- Fungsi Close
 CloseBtn.MouseButton1Click:Connect(function()
     if antiAfkConnection then antiAfkConnection:Disconnect() end
     if renderConnection then renderConnection:Disconnect() end
+    
     pcall(function()
         StarterGui:SetCore("SendNotification", {
             Title = "Anti-AFK",
-            Text = "Script berhasil ditutup.",
+            Text = "Script berhasil ditutup total.",
             Icon = "rbxassetid://96528531592202",
             Duration = 3,
         })
     end)
+    
     ScreenGui:Destroy()
 end)
 
