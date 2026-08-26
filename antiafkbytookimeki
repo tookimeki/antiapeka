@@ -19,7 +19,7 @@ local renderConnection
 -- 1. Membuat ScreenGui Utama
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TookimekiAntiAFK"
-ScreenGui.IgnoreGuiInset = true -- Mencegah offset pada kalkulasi posisi kursor
+ScreenGui.IgnoreGuiInset = true 
 ScreenGui.Parent = CoreGui
 
 -- 2. Membuat Frame Utama
@@ -100,7 +100,7 @@ OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
 -- ==========================================
--- FUNGSI CUSTOM DRAG DENGAN BATAS LAYAR
+-- FUNGSI CUSTOM DRAG (ANTI-LONCAT)
 -- ==========================================
 local function MakeDraggable(guiObject)
     local dragging = false
@@ -110,7 +110,7 @@ local function MakeDraggable(guiObject)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
-            startPos = guiObject.AbsolutePosition + (guiObject.AbsoluteSize * guiObject.AnchorPoint)
+            startPos = guiObject.Position -- Membaca posisi relatif UDim2 langsung
             
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
@@ -129,8 +129,10 @@ local function MakeDraggable(guiObject)
     UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            local targetX = startPos.X + delta.X
-            local targetY = startPos.Y + delta.Y
+            
+            -- Menghitung target berdasarkan Offset awal + pergeseran kursor
+            local targetX = startPos.X.Offset + delta.X
+            local targetY = startPos.Y.Offset + delta.Y
             
             local viewport = workspace.CurrentCamera.ViewportSize
             local halfX = guiObject.AbsoluteSize.X / 2
@@ -150,7 +152,7 @@ MakeDraggable(MainFrame)
 MakeDraggable(OpenBtn)
 
 -- ==========================================
--- LOGIKA ANIMASI MAGNET KURSOR
+-- LOGIKA ANIMASI & SINKRONISASI PRESISI
 -- ==========================================
 local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 local isAnimating = false
@@ -159,7 +161,20 @@ local function MaximizeGUI()
     if isAnimating then return end
     isAnimating = true
 
-    MainFrame.Position = OpenBtn.Position
+    -- Kalkulasi agar MinBtn tepat berada di posisi kursor/OpenBtn saat ini
+    -- Offset Pusat MainFrame ke Pusat MinBtn adalah (115, -50)
+    local targetX = OpenBtn.Position.X.Offset - 115
+    local targetY = OpenBtn.Position.Y.Offset + 50
+    
+    -- Memastikan GUI tidak terbuka melewati batas layar
+    local viewport = workspace.CurrentCamera.ViewportSize
+    if viewport.X > 0 and viewport.Y > 0 then
+        targetX = math.clamp(targetX, 160, viewport.X - 160)
+        targetY = math.clamp(targetY, 70, viewport.Y - 70)
+    end
+    
+    MainFrame.Position = UDim2.new(0, targetX, 0, targetY)
+    
     local t1 = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
     t1:Play()
     t1.Completed:Wait() 
@@ -178,16 +193,12 @@ local function MinimizeGUI()
     if isAnimating then return end
     isAnimating = true
     
-    -- Dapatkan posisi kursor saat ini dan batasi agar tidak keluar layar
     local mousePos = UserInputService:GetMouseLocation()
     local viewport = workspace.CurrentCamera.ViewportSize
-    
-    -- Radius aman untuk ikon 45x45 (dibagi 2 = 22.5)
     local safeX = math.clamp(mousePos.X, 22.5, viewport.X - 22.5)
     local safeY = math.clamp(mousePos.Y, 22.5, viewport.Y - 22.5)
     local targetPos = UDim2.new(0, safeX, 0, safeY)
     
-    -- Animasi mengecilkan UI utama menuju titik kursor
     local t1 = TweenService:Create(MainFrame, tweenInfo, {
         Size = UDim2.new(0, 0, 0, 0),
         Position = targetPos
@@ -197,7 +208,6 @@ local function MinimizeGUI()
     
     MainFrame.Visible = false
     
-    -- Munculkan ikon dari titik kursor
     OpenBtn.Position = targetPos
     OpenBtn.Size = UDim2.new(0, 0, 0, 0)
     OpenBtn.Visible = true
@@ -291,7 +301,7 @@ local FpsValue = CreateStatBlock(120, "FPS")
 local TimeValue = CreateStatBlock(220, "TIME")
 
 -- ==========================================
--- SLIDER TRANSPARANSI
+-- SLIDER TRANSPARANSI (DYNAMIC FADE)
 -- ==========================================
 local SliderContainer = Instance.new("Frame")
 SliderContainer.Size = UDim2.new(1, -30, 0, 15)
@@ -308,12 +318,15 @@ SliderLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 SliderLabel.Font = Enum.Font.GothamBold
 SliderLabel.TextSize = 12
 SliderLabel.TextXAlignment = Enum.TextXAlignment.Right
+-- Memberikan sedikit transparansi awal sesuai default 70%
+SliderLabel.TextTransparency = 0.3 
 SliderLabel.Parent = SliderContainer
 
 local SliderBG = Instance.new("TextButton")
 SliderBG.Size = UDim2.new(1, -45, 0, 6)
 SliderBG.Position = UDim2.new(0, 0, 0.5, -3)
 SliderBG.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+SliderBG.BackgroundTransparency = 0.3
 SliderBG.Text = ""
 SliderBG.AutoButtonColor = false
 SliderBG.BorderSizePixel = 0
@@ -323,6 +336,7 @@ Instance.new("UICorner", SliderBG).CornerRadius = UDim.new(1, 0)
 local SliderFill = Instance.new("Frame")
 SliderFill.Size = UDim2.new(0.7, 0, 1, 0) 
 SliderFill.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+SliderFill.BackgroundTransparency = 0.3
 SliderFill.BorderSizePixel = 0
 SliderFill.Parent = SliderBG
 Instance.new("UICorner", SliderFill).CornerRadius = UDim.new(1, 0)
@@ -331,6 +345,7 @@ local SliderKnob = Instance.new("Frame")
 SliderKnob.Size = UDim2.new(0, 14, 0, 14)
 SliderKnob.Position = UDim2.new(1, -7, 0.5, -7)
 SliderKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+SliderKnob.BackgroundTransparency = 0.3
 SliderKnob.Parent = SliderFill
 Instance.new("UICorner", SliderKnob).CornerRadius = UDim.new(1, 0)
 
@@ -342,7 +357,16 @@ local function UpdateSlider(input)
     
     SliderFill.Size = UDim2.new(percentage, 0, 1, 0)
     SliderLabel.Text = math.floor(percentage * 100) .. "%"
+    
+    -- Transparansi Gambar Latar
     MainFrame.ImageTransparency = 1 - percentage
+    
+    -- Transparansi Elemen Slider (dibatasi math.clamp agar tidak melebihi 0.75 transparan)
+    local compTrans = math.clamp(1 - percentage, 0, 0.75)
+    SliderBG.BackgroundTransparency = compTrans
+    SliderFill.BackgroundTransparency = compTrans
+    SliderKnob.BackgroundTransparency = compTrans
+    SliderLabel.TextTransparency = compTrans
 end
 
 SliderBG.InputBegan:Connect(function(input)
