@@ -65,7 +65,6 @@ Title.Parent = MainFrame
 -- ==========================================
 -- TOMBOL KONTROL
 -- ==========================================
-
 local CloseBtn = Instance.new("TextButton")
 CloseBtn.Size = UDim2.new(0, 20, 0, 20)
 CloseBtn.Position = UDim2.new(1, -30, 0, 10)
@@ -100,33 +99,21 @@ OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(0, 8)
 
 -- ==========================================
--- FUNGSI CUSTOM SMOOTH DRAG (BEBAS BUG)
+-- FUNGSI CUSTOM DRAG (STABIL)
 -- ==========================================
-local function MakeSmoothDraggable(guiObject, clickCallback)
+local function MakeDraggable(guiObject)
     local dragging = false
-    local dragInput = nil
-    local dragStart = nil
-    local startPos = nil
-    local isClick = false
+    local dragInput, dragStart, startPos
 
     guiObject.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
-            isClick = true
             dragStart = input.Position
             startPos = guiObject.Position
-
-            -- Mencegah memory leak dengan menampung connection
-            local connection
-            connection = input.Changed:Connect(function()
+            
+            input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
-                    -- Putus pendengar event agar tidak bertumpuk (Bug Fix)
-                    if connection then connection:Disconnect() end 
-                    
-                    if isClick and clickCallback then
-                        clickCallback()
-                    end
                 end
             end)
         end
@@ -141,63 +128,97 @@ local function MakeSmoothDraggable(guiObject, clickCallback)
     UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            if delta.Magnitude > 5 then
-                isClick = false -- Membedakan Drag dan Klik
-            end
             guiObject.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
 end
 
+MakeDraggable(MainFrame)
+MakeDraggable(OpenBtn)
+
 -- ==========================================
--- LOGIKA ANIMASI & ANTI-SPAM DEBOUNCE
+-- LOGIKA ANIMASI & ANTI-SPAM (BULLETPROOF)
 -- ==========================================
 local tweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-local isAnimating = false -- Variabel pelindung agar tombol tidak bisa di-spam
+local isAnimating = false
 
-MakeSmoothDraggable(MainFrame, nil)
-
--- Fungsi Maximize
-MakeSmoothDraggable(OpenBtn, function()
-    if isAnimating then return end -- Abaikan klik jika animasi masih berjalan
+local function MaximizeGUI()
+    if isAnimating then return end
     isAnimating = true
 
+    -- Sinkronisasi Posisi
     MainFrame.Position = OpenBtn.Position
-    local shrinkIcon = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
-    shrinkIcon:Play()
     
-    shrinkIcon.Completed:Connect(function()
-        OpenBtn.Visible = false
-        MainFrame.Visible = true
-        local growMain = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)})
-        growMain:Play()
-        growMain.Completed:Connect(function()
-            isAnimating = false -- Lepas kunci animasi
-        end)
-    end)
-end)
+    -- Animasi 1: Sembunyikan Logo
+    local t1 = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
+    t1:Play()
+    t1.Completed:Wait() -- Tunggu sampai benar-benar selesai
+    
+    OpenBtn.Visible = false
+    MainFrame.Size = UDim2.new(0, 0, 0, 0) -- Mulai dari nol
+    MainFrame.Visible = true
+    
+    -- Animasi 2: Munculkan GUI
+    local t2 = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 320, 0, 140)})
+    t2:Play()
+    t2.Completed:Wait()
+    
+    isAnimating = false
+end
 
--- Fungsi Minimize
-MinBtn.MouseButton1Click:Connect(function()
+local function MinimizeGUI()
     if isAnimating then return end
     isAnimating = true
     
+    -- Sinkronisasi Posisi
     OpenBtn.Position = MainFrame.Position
-    local shrink = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
-    shrink:Play()
     
-    shrink.Completed:Connect(function()
-        MainFrame.Visible = false
-        OpenBtn.Visible = true
-        local growIcon = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)})
-        growIcon:Play()
-        growIcon.Completed:Connect(function()
-            isAnimating = false
-        end)
-    end)
+    -- Animasi 1: Sembunyikan GUI
+    local t1 = TweenService:Create(MainFrame, tweenInfo, {Size = UDim2.new(0, 0, 0, 0)})
+    t1:Play()
+    t1.Completed:Wait()
+    
+    MainFrame.Visible = false
+    OpenBtn.Size = UDim2.new(0, 0, 0, 0)
+    OpenBtn.Visible = true
+    
+    -- Animasi 2: Munculkan Logo
+    local t2 = TweenService:Create(OpenBtn, tweenInfo, {Size = UDim2.new(0, 45, 0, 45)})
+    t2:Play()
+    t2.Completed:Wait()
+    
+    isAnimating = false
+end
+
+-- Deteksi Klik pada Logo (Terpisah dari fungsi Drag)
+local clickStart, clickPos
+
+OpenBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        clickStart = os.clock()
+        clickPos = input.Position
+    end
 end)
 
--- Fungsi Close
+OpenBtn.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if clickStart and clickPos then
+            local delta = (input.Position - clickPos).Magnitude
+            local timePassed = os.clock() - clickStart
+            -- Jika geseran < 5 pixel & kliknya cepat, anggap sebagai Klik
+            if delta < 5 and timePassed < 0.5 then
+                task.spawn(MaximizeGUI)
+            end
+            clickStart = nil
+            clickPos = nil
+        end
+    end
+end)
+
+MinBtn.MouseButton1Click:Connect(function()
+    task.spawn(MinimizeGUI)
+end)
+
 CloseBtn.MouseButton1Click:Connect(function()
     if antiAfkConnection then antiAfkConnection:Disconnect() end
     if renderConnection then renderConnection:Disconnect() end
